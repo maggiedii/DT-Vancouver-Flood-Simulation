@@ -25,3 +25,28 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local Unity/editor recovery and cache
+Assets/_Recovery/
+Assets/_Recovery.meta
+Assets/Editor 2/
+Assets/Editor 2.meta
+tools/__pycache__/
+
+# Private local ArcGIS settings
+ProjectSettings/ArcGISProjectSettings.asset
+Assets/Resources/ArcGISMapsSDK/ProjectSettings/ArcGISProjectSettingsAsset.asset
+Assets/Resources/ArcGISMapsSDK/ProjectSettings/ArcGISProjectSettingsAsset.asset.meta
+
+# GIS working data
+GIS_Data/**/*.geojson
+GIS_Data/**/*.json
+GIS_Data/**/*.zip
+GIS_Data/**/*.tif
+GIS_Data/**/*.tiff
+GIS_Data/**/*.sid
+GIS_Data/**/*.ecw
+GIS_Data/**/*.csv
+GIS_Data/**/*.png
+GIS_Data/**/*.sdw
+GIS_Data/**/*.aux.xml

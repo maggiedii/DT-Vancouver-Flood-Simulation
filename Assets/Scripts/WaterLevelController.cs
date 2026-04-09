@@ -25,7 +25,27 @@ public class WaterLevelController : MonoBehaviour
     // Show the warning when the slider reaches this height.
     public float warningHeight = 1.5f;
 
+    // Turn this on when the slider should show real-world levels such as CGVD28.
+    public bool useAbsoluteWaterLevels = false;
+
+    // This is the lowest displayed water level when using real-world values.
+    public float minimumDisplayedWaterLevel = 0f;
+
+    // This controls how much the water plane rises in the Unity scene for each meter displayed.
+    public float sceneRisePerDisplayedMeter = 1f;
+
+    // These values control the label shown in the UI.
+    public string waterLevelPrefix = "Flood Level";
+    public string waterLevelUnits = "m";
+    public string waterLevelDatumLabel = "";
+
+    // Customize the warning text without changing code.
+    public string warningMessage = "Flood Risk High";
+
     private float lastWaterLevel = -1f;
+
+    // Other scene systems can read the current displayed flood level from this property.
+    public float CurrentDisplayedWaterLevel => lastWaterLevel;
 
     private void Start()
     {
@@ -37,14 +57,14 @@ public class WaterLevelController : MonoBehaviour
             return;
         }
 
-        waterHeightSlider.minValue = 0f;
+        waterHeightSlider.minValue = useAbsoluteWaterLevels ? minimumDisplayedWaterLevel : 0f;
         waterHeightSlider.maxValue = maxWaterLevelMeters;
         waterHeightSlider.wholeNumbers = false;
-        waterHeightSlider.value = 0f;
+        waterHeightSlider.value = waterHeightSlider.minValue;
 
         waterHeightSlider.onValueChanged.AddListener(UpdateWaterLevel);
 
-        UpdateWaterLevel(0f);
+        UpdateWaterLevel(waterHeightSlider.value);
     }
 
     private void OnDestroy()
@@ -74,17 +94,29 @@ public class WaterLevelController : MonoBehaviour
     {
         lastWaterLevel = waterLevelMeters;
 
+        float displayedWaterLevel = waterLevelMeters;
+        float relativeRise = useAbsoluteWaterLevels
+            ? displayedWaterLevel - minimumDisplayedWaterLevel
+            : displayedWaterLevel;
+
         Vector3 currentPosition = waterTransform.position;
 
         waterTransform.position = new Vector3(
             currentPosition.x,
-            baseWaterHeight + waterLevelMeters,
+            baseWaterHeight + (relativeRise * sceneRisePerDisplayedMeter),
             currentPosition.z
         );
 
-        waterLevelLabel.text = "Flood Level: " + waterLevelMeters.ToString("F2") + " m";
+        string waterLevelText = waterLevelPrefix + ": " + displayedWaterLevel.ToString("F2") + " " + waterLevelUnits;
 
-        floodWarningLabel.text = "Flood Risk High";
-        floodWarningLabel.gameObject.SetActive(waterLevelMeters >= warningHeight);
+        if (!string.IsNullOrWhiteSpace(waterLevelDatumLabel))
+        {
+            waterLevelText += " " + waterLevelDatumLabel;
+        }
+
+        waterLevelLabel.text = waterLevelText;
+
+        floodWarningLabel.text = warningMessage;
+        floodWarningLabel.gameObject.SetActive(displayedWaterLevel >= warningHeight);
     }
 }
