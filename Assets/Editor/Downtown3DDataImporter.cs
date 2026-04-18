@@ -18,6 +18,9 @@ public static class Downtown3DDataImporter
     private const string FacadeGlassMaterialPath = MaterialAssetFolder + "/DowntownFacadeGlass.mat";
     private const string FacadeConcreteMaterialPath = MaterialAssetFolder + "/DowntownFacadeConcrete.mat";
     private const string RoofMaterialPath = MaterialAssetFolder + "/DowntownRoof.mat";
+    private const string WaterMaterialPath = MaterialAssetFolder + "/DowntownWater.mat";
+    private const string WaterSurfaceTexturePath = TextureAssetFolder + "/DowntownWaterSurface.png";
+    private const string WaterNormalTexturePath = TextureAssetFolder + "/DowntownWaterNormal.png";
 
     [MenuItem("Tools/Flood Visualizer/Import Downtown 3D Data")]
     public static void ImportDowntown3DData()
@@ -45,6 +48,7 @@ public static class Downtown3DDataImporter
         ClearChildren(floodplainRoot.transform);
 
         ImportTerrain(metadata, processedRoot, terrainRoot.transform);
+        ConfigureWaterSurface(metadata);
         ImportBuildings(metadata, processedRoot, buildingsRoot.transform);
         ImportFloodplain(metadata, processedRoot, floodplainRoot.transform);
         WireFloodedBuildingVisualizer(buildingsRoot);
@@ -209,6 +213,260 @@ public static class Downtown3DDataImporter
         meshRenderer.sharedMaterial = material;
     }
 
+    private static void ConfigureWaterSurface(DowntownSceneMetadata metadata)
+    {
+        GameObject water = GameObject.Find("Water");
+
+        if (water == null)
+        {
+            water = new GameObject("Water");
+        }
+
+        water.SetActive(true);
+        water.transform.position = new Vector3(0f, 0.05f, 0f);
+        water.transform.rotation = Quaternion.identity;
+        water.transform.localScale = Vector3.one;
+
+        MeshFilter meshFilter = GetOrAddComponent<MeshFilter>(water);
+        MeshRenderer meshRenderer = GetOrAddComponent<MeshRenderer>(water);
+        FlowingWaterSurface flowingWaterSurface = GetOrAddComponent<FlowingWaterSurface>(water);
+
+        MeshCollider meshCollider = water.GetComponent<MeshCollider>();
+        if (meshCollider != null)
+        {
+            UnityEngine.Object.DestroyImmediate(meshCollider);
+        }
+
+        meshRenderer.sharedMaterial = EnsureWaterMaterial();
+        flowingWaterSurface.meshWidth = metadata.widthMeters * 1.35f;
+        flowingWaterSurface.meshDepth = metadata.heightMeters * 1.45f;
+        flowingWaterSurface.widthSegments = Mathf.Clamp(Mathf.RoundToInt(metadata.widthMeters / 18f), 110, 240);
+        flowingWaterSurface.depthSegments = Mathf.Clamp(Mathf.RoundToInt(metadata.heightMeters / 18f), 90, 220);
+        flowingWaterSurface.primaryWaveHeight = 0.75f;
+        flowingWaterSurface.secondaryWaveHeight = 0.32f;
+        flowingWaterSurface.rippleHeight = 0.10f;
+        flowingWaterSurface.primaryWaveLength = Mathf.Max(260f, metadata.widthMeters * 0.12f);
+        flowingWaterSurface.secondaryWaveLength = 120f;
+        flowingWaterSurface.rippleWaveLength = 38f;
+        flowingWaterSurface.primarySpeed = 0.28f;
+        flowingWaterSurface.secondarySpeed = 0.64f;
+        flowingWaterSurface.rippleSpeed = 1.35f;
+        flowingWaterSurface.edgeWaveBoost = 1.6f;
+        flowingWaterSurface.animateVertexWaves = false;
+        flowingWaterSurface.baseTextureScrollSpeed = 0.01f;
+        flowingWaterSurface.normalTextureScrollSpeed = 0.025f;
+
+        EditorUtility.SetDirty(meshFilter);
+        EditorUtility.SetDirty(meshRenderer);
+        EditorUtility.SetDirty(flowingWaterSurface);
+    }
+
+    private static Material EnsureWaterMaterial()
+    {
+        Texture2D baseTexture = EnsureWaterSurfaceTexture();
+        Texture2D normalTexture = EnsureWaterNormalTexture();
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(WaterMaterialPath);
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+        if (material == null)
+        {
+            material = new Material(shader);
+            material.name = "DowntownWater";
+            AssetDatabase.CreateAsset(material, WaterMaterialPath);
+        }
+
+        Color waterColor = new Color(0.34f, 0.58f, 0.80f, 0.62f);
+
+        if (material.HasProperty("_BaseMap"))
+        {
+            material.SetTexture("_BaseMap", baseTexture);
+            material.SetTextureScale("_BaseMap", new Vector2(7f, 7f));
+            material.SetColor("_BaseColor", waterColor);
+        }
+
+        if (material.HasProperty("_Color"))
+        {
+            material.SetColor("_Color", waterColor);
+        }
+
+        if (material.HasProperty("_BumpMap"))
+        {
+            material.EnableKeyword("_NORMALMAP");
+            material.SetTexture("_BumpMap", normalTexture);
+            material.SetFloat("_BumpScale", 0.85f);
+        }
+
+        if (material.HasProperty("_Smoothness"))
+        {
+            material.SetFloat("_Smoothness", 0.94f);
+        }
+
+        if (material.HasProperty("_Metallic"))
+        {
+            material.SetFloat("_Metallic", 0.02f);
+        }
+
+        if (material.HasProperty("_Surface"))
+        {
+            material.SetFloat("_Surface", 1f);
+        }
+
+        if (material.HasProperty("_Blend"))
+        {
+            material.SetFloat("_Blend", 0f);
+        }
+
+        if (material.HasProperty("_SrcBlend"))
+        {
+            material.SetFloat("_SrcBlend", 5f);
+        }
+
+        if (material.HasProperty("_DstBlend"))
+        {
+            material.SetFloat("_DstBlend", 10f);
+        }
+
+        if (material.HasProperty("_ZWrite"))
+        {
+            material.SetFloat("_ZWrite", 0f);
+        }
+
+        material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+
+        if (material.HasProperty("_EmissionColor"))
+        {
+            material.SetColor("_EmissionColor", new Color(0.05f, 0.13f, 0.18f, 1f) * 0.9f);
+        }
+
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    private static Texture2D EnsureWaterSurfaceTexture()
+    {
+        Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(WaterSurfaceTexturePath);
+        if (texture != null)
+        {
+            return texture;
+        }
+
+        const int size = 512;
+        Texture2D generatedTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "DowntownWaterSurface"
+        };
+
+        for (int y = 0; y < size; y++)
+        {
+            float y01 = y / (float)(size - 1);
+
+            for (int x = 0; x < size; x++)
+            {
+                float x01 = x / (float)(size - 1);
+                float stripeA = Mathf.Sin((x01 * 12f + y01 * 8f) * Mathf.PI);
+                float stripeB = Mathf.Sin((x01 * 24f - y01 * 18f) * Mathf.PI);
+                float foam = Mathf.SmoothStep(0.45f, 0.95f, (stripeA * 0.5f + stripeB * 0.5f + 1f) * 0.5f);
+                Color deep = new Color(0.07f, 0.18f, 0.29f, 1f);
+                Color shallow = new Color(0.43f, 0.69f, 0.88f, 1f);
+                Color crest = new Color(0.88f, 0.96f, 1f, 1f);
+                Color pixel = Color.Lerp(deep, shallow, (stripeA * 0.5f + 0.5f) * 0.6f + 0.2f);
+                pixel = Color.Lerp(pixel, crest, foam * 0.35f);
+                generatedTexture.SetPixel(x, y, pixel);
+            }
+        }
+
+        generatedTexture.wrapMode = TextureWrapMode.Repeat;
+        generatedTexture.filterMode = FilterMode.Bilinear;
+        generatedTexture.Apply();
+
+        byte[] pngBytes = generatedTexture.EncodeToPNG();
+        string absolutePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", WaterSurfaceTexturePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(absolutePath));
+        File.WriteAllBytes(absolutePath, pngBytes);
+
+        AssetDatabase.ImportAsset(WaterSurfaceTexturePath, ImportAssetOptions.ForceUpdate);
+        TextureImporter importer = AssetImporter.GetAtPath(WaterSurfaceTexturePath) as TextureImporter;
+        if (importer != null)
+        {
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+        }
+
+        UnityEngine.Object.DestroyImmediate(generatedTexture);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(WaterSurfaceTexturePath);
+    }
+
+    private static Texture2D EnsureWaterNormalTexture()
+    {
+        Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(WaterNormalTexturePath);
+        if (texture != null)
+        {
+            return texture;
+        }
+
+        const int size = 512;
+        float[,] heightValues = new float[size, size];
+
+        for (int y = 0; y < size; y++)
+        {
+            float y01 = y / (float)(size - 1);
+
+            for (int x = 0; x < size; x++)
+            {
+                float x01 = x / (float)(size - 1);
+                float primary = Mathf.Sin((x01 * 16f + y01 * 11f) * Mathf.PI * 2f);
+                float secondary = Mathf.Sin((x01 * 30f - y01 * 24f) * Mathf.PI * 2f);
+                heightValues[x, y] = primary * 0.65f + secondary * 0.35f;
+            }
+        }
+
+        Texture2D generatedTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "DowntownWaterNormal"
+        };
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float left = heightValues[(x - 1 + size) % size, y];
+                float right = heightValues[(x + 1) % size, y];
+                float down = heightValues[x, (y - 1 + size) % size];
+                float up = heightValues[x, (y + 1) % size];
+
+                Vector3 normal = new Vector3(left - right, 0.45f, down - up).normalized;
+                Color encoded = new Color(normal.x * 0.5f + 0.5f, normal.z * 0.5f + 0.5f, normal.y * 0.5f + 0.5f, 1f);
+                generatedTexture.SetPixel(x, y, encoded);
+            }
+        }
+
+        generatedTexture.wrapMode = TextureWrapMode.Repeat;
+        generatedTexture.filterMode = FilterMode.Bilinear;
+        generatedTexture.Apply();
+
+        byte[] pngBytes = generatedTexture.EncodeToPNG();
+        string absolutePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", WaterNormalTexturePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(absolutePath));
+        File.WriteAllBytes(absolutePath, pngBytes);
+
+        AssetDatabase.ImportAsset(WaterNormalTexturePath, ImportAssetOptions.ForceUpdate);
+        TextureImporter importer = AssetImporter.GetAtPath(WaterNormalTexturePath) as TextureImporter;
+        if (importer != null)
+        {
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.textureType = TextureImporterType.NormalMap;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+        }
+
+        UnityEngine.Object.DestroyImmediate(generatedTexture);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(WaterNormalTexturePath);
+    }
+
     private static void ImportBuildings(DowntownSceneMetadata metadata, string processedRoot, Transform buildingsRoot)
     {
         string buildingsPath = Path.Combine(processedRoot, metadata.buildingsRelativePath);
@@ -221,20 +479,20 @@ public static class Downtown3DDataImporter
 
         Material facadeGlassMaterial = EnsureFacadeMaterial(
             "DowntownFacadeGlass",
-            new Color(0.73f, 0.82f, 0.90f, 1f),
-            new Color(0.14f, 0.19f, 0.24f, 1f),
-            0.82f,
-            0.10f,
-            1f,
+            new Color(0.64f, 0.74f, 0.83f, 1f),
+            new Color(0.13f, 0.18f, 0.24f, 1f),
+            0.90f,
+            0.08f,
+            1.15f,
             FacadeGlassMaterialPath);
 
         Material facadeConcreteMaterial = EnsureFacadeMaterial(
             "DowntownFacadeConcrete",
-            new Color(0.84f, 0.84f, 0.82f, 1f),
-            new Color(0.28f, 0.31f, 0.35f, 1f),
-            0.38f,
+            new Color(0.67f, 0.69f, 0.71f, 1f),
+            new Color(0.25f, 0.27f, 0.30f, 1f),
+            0.34f,
             0.0f,
-            0.85f,
+            0.95f,
             FacadeConcreteMaterialPath);
 
         Material roofMaterial = EnsureRoofMaterial();
@@ -635,81 +893,69 @@ public static class Downtown3DDataImporter
     private static Mesh CreateExtrudedBuildingMesh(List<Vector2> polygon, float baseY, float height)
     {
         List<Vector2> cleanPolygon = EnsureCounterClockwise(polygon);
-        List<int> topTriangles = TriangulatePolygon(cleanPolygon);
-        int count = cleanPolygon.Count;
         float safeHeight = Mathf.Max(height, 3f);
+        float footprintArea = ComputePolygonArea(cleanPolygon);
 
-        List<Vector3> vertices = new List<Vector3>(count * 6);
-        List<Vector2> uvs = new List<Vector2>(count * 6);
+        List<Vector2> upperTierPolygon = null;
+        List<Vector2> crownPolygon = null;
+        float upperTierHeight = 0f;
+        float crownHeight = 0f;
+
+        if (safeHeight >= 18f && footprintArea >= 220f && cleanPolygon.Count >= 4)
+        {
+            upperTierPolygon = CreateInsetPolygon(cleanPolygon, safeHeight >= 90f ? 0.82f : 0.88f);
+
+            if (IsValidBuildingTierPolygon(cleanPolygon, upperTierPolygon))
+            {
+                upperTierHeight = Mathf.Clamp(safeHeight * 0.18f, 5f, 28f);
+            }
+            else
+            {
+                upperTierPolygon = null;
+            }
+        }
+
+        if (safeHeight >= 52f && upperTierPolygon != null && footprintArea >= 420f)
+        {
+            crownPolygon = CreateInsetPolygon(upperTierPolygon, 0.82f);
+
+            if (IsValidBuildingTierPolygon(upperTierPolygon, crownPolygon))
+            {
+                crownHeight = Mathf.Clamp(safeHeight * 0.10f, 4f, 18f);
+            }
+            else
+            {
+                crownPolygon = null;
+            }
+        }
+
+        float mainHeight = Mathf.Max(3f, safeHeight - upperTierHeight - crownHeight);
+
+        List<Vector3> vertices = new List<Vector3>(cleanPolygon.Count * 12);
+        List<Vector2> uvs = new List<Vector2>(cleanPolygon.Count * 12);
         List<int> wallTriangles = new List<int>();
         List<int> roofTriangles = new List<int>();
 
-        float minX = float.MaxValue;
-        float maxX = float.MinValue;
-        float minY = float.MaxValue;
-        float maxY = float.MinValue;
+        AppendExtrusion(cleanPolygon, baseY, mainHeight, 14f, 3.3f, vertices, uvs, wallTriangles, roofTriangles);
 
-        for (int i = 0; i < count; i++)
+        float currentRoofY = baseY + mainHeight;
+        List<Vector2> topPolygon = cleanPolygon;
+
+        if (upperTierPolygon != null && upperTierHeight > 0f)
         {
-            Vector2 point = cleanPolygon[i];
-            minX = Mathf.Min(minX, point.x);
-            maxX = Mathf.Max(maxX, point.x);
-            minY = Mathf.Min(minY, point.y);
-            maxY = Mathf.Max(maxY, point.y);
+            AppendExtrusion(upperTierPolygon, currentRoofY, upperTierHeight, 11f, 3.0f, vertices, uvs, wallTriangles, roofTriangles);
+            currentRoofY += upperTierHeight;
+            topPolygon = upperTierPolygon;
         }
 
-        float width = Mathf.Max(1f, maxX - minX);
-        float depth = Mathf.Max(1f, maxY - minY);
-
-        for (int i = 0; i < count; i++)
+        if (crownPolygon != null && crownHeight > 0f)
         {
-            Vector2 point = cleanPolygon[i];
-            vertices.Add(new Vector3(point.x, baseY, point.y));
-            vertices.Add(new Vector3(point.x, baseY + safeHeight, point.y));
-            float roofU = (point.x - minX) / width;
-            float roofV = (point.y - minY) / depth;
-            uvs.Add(new Vector2(roofU, roofV));
-            uvs.Add(new Vector2(roofU, roofV));
+            AppendExtrusion(crownPolygon, currentRoofY, crownHeight, 8f, 2.6f, vertices, uvs, wallTriangles, roofTriangles);
+            currentRoofY += crownHeight;
+            topPolygon = crownPolygon;
         }
 
-        for (int i = 0; i < topTriangles.Count; i += 3)
-        {
-            roofTriangles.Add(topTriangles[i] * 2 + 1);
-            roofTriangles.Add(topTriangles[i + 1] * 2 + 1);
-            roofTriangles.Add(topTriangles[i + 2] * 2 + 1);
-        }
-
-        float accumulatedPerimeter = 0f;
-        for (int i = 0; i < count; i++)
-        {
-            int next = (i + 1) % count;
-            Vector2 currentPoint = cleanPolygon[i];
-            Vector2 nextPoint = cleanPolygon[next];
-            float segmentLength = Vector2.Distance(currentPoint, nextPoint);
-            float u0 = accumulatedPerimeter / 14f;
-            float u1 = (accumulatedPerimeter + segmentLength) / 14f;
-            float v1 = safeHeight / 3.2f;
-            accumulatedPerimeter += segmentLength;
-
-            int wallVertexStart = vertices.Count;
-            vertices.Add(new Vector3(currentPoint.x, baseY, currentPoint.y));
-            vertices.Add(new Vector3(nextPoint.x, baseY, nextPoint.y));
-            vertices.Add(new Vector3(currentPoint.x, baseY + safeHeight, currentPoint.y));
-            vertices.Add(new Vector3(nextPoint.x, baseY + safeHeight, nextPoint.y));
-
-            uvs.Add(new Vector2(u0, 0f));
-            uvs.Add(new Vector2(u1, 0f));
-            uvs.Add(new Vector2(u0, v1));
-            uvs.Add(new Vector2(u1, v1));
-
-            wallTriangles.Add(wallVertexStart + 0);
-            wallTriangles.Add(wallVertexStart + 2);
-            wallTriangles.Add(wallVertexStart + 1);
-
-            wallTriangles.Add(wallVertexStart + 1);
-            wallTriangles.Add(wallVertexStart + 2);
-            wallTriangles.Add(wallVertexStart + 3);
-        }
+        AppendRooftopPenthouse(topPolygon, currentRoofY, safeHeight, vertices, uvs, wallTriangles, roofTriangles);
 
         Mesh mesh = new Mesh { name = "ExtrudedBuildingMesh" };
         mesh.indexFormat = vertices.Count > 65000
@@ -724,6 +970,223 @@ public static class Downtown3DDataImporter
         mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;
+    }
+
+    private static void AppendExtrusion(
+        List<Vector2> polygon,
+        float baseY,
+        float height,
+        float wallTileWidth,
+        float wallTileHeight,
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        List<int> wallTriangles,
+        List<int> roofTriangles)
+    {
+        if (polygon == null || polygon.Count < 3 || height <= 0f)
+        {
+            return;
+        }
+
+        List<Vector2> cleanPolygon = EnsureCounterClockwise(new List<Vector2>(polygon));
+        List<int> topTriangles = TriangulatePolygon(cleanPolygon);
+        int polygonStartIndex = vertices.Count;
+
+        float minX = float.MaxValue;
+        float maxX = float.MinValue;
+        float minY = float.MaxValue;
+        float maxY = float.MinValue;
+
+        for (int i = 0; i < cleanPolygon.Count; i++)
+        {
+            Vector2 point = cleanPolygon[i];
+            minX = Mathf.Min(minX, point.x);
+            maxX = Mathf.Max(maxX, point.x);
+            minY = Mathf.Min(minY, point.y);
+            maxY = Mathf.Max(maxY, point.y);
+        }
+
+        float width = Mathf.Max(1f, maxX - minX);
+        float depth = Mathf.Max(1f, maxY - minY);
+
+        for (int i = 0; i < cleanPolygon.Count; i++)
+        {
+            Vector2 point = cleanPolygon[i];
+            float roofU = (point.x - minX) / width;
+            float roofV = (point.y - minY) / depth;
+            vertices.Add(new Vector3(point.x, baseY, point.y));
+            vertices.Add(new Vector3(point.x, baseY + height, point.y));
+            uvs.Add(new Vector2(roofU, roofV));
+            uvs.Add(new Vector2(roofU, roofV));
+        }
+
+        for (int i = 0; i < topTriangles.Count; i += 3)
+        {
+            roofTriangles.Add(polygonStartIndex + topTriangles[i] * 2 + 1);
+            roofTriangles.Add(polygonStartIndex + topTriangles[i + 1] * 2 + 1);
+            roofTriangles.Add(polygonStartIndex + topTriangles[i + 2] * 2 + 1);
+        }
+
+        float accumulatedPerimeter = 0f;
+        for (int i = 0; i < cleanPolygon.Count; i++)
+        {
+            int next = (i + 1) % cleanPolygon.Count;
+            Vector2 currentPoint = cleanPolygon[i];
+            Vector2 nextPoint = cleanPolygon[next];
+            float segmentLength = Vector2.Distance(currentPoint, nextPoint);
+            float u0 = accumulatedPerimeter / Mathf.Max(1f, wallTileWidth);
+            float u1 = (accumulatedPerimeter + segmentLength) / Mathf.Max(1f, wallTileWidth);
+            float v1 = height / Mathf.Max(1f, wallTileHeight);
+            accumulatedPerimeter += segmentLength;
+
+            int wallVertexStart = vertices.Count;
+            vertices.Add(new Vector3(currentPoint.x, baseY, currentPoint.y));
+            vertices.Add(new Vector3(nextPoint.x, baseY, nextPoint.y));
+            vertices.Add(new Vector3(currentPoint.x, baseY + height, currentPoint.y));
+            vertices.Add(new Vector3(nextPoint.x, baseY + height, nextPoint.y));
+
+            uvs.Add(new Vector2(u0, 0f));
+            uvs.Add(new Vector2(u1, 0f));
+            uvs.Add(new Vector2(u0, v1));
+            uvs.Add(new Vector2(u1, v1));
+
+            wallTriangles.Add(wallVertexStart + 0);
+            wallTriangles.Add(wallVertexStart + 2);
+            wallTriangles.Add(wallVertexStart + 1);
+
+            wallTriangles.Add(wallVertexStart + 1);
+            wallTriangles.Add(wallVertexStart + 2);
+            wallTriangles.Add(wallVertexStart + 3);
+        }
+    }
+
+    private static void AppendRooftopPenthouse(
+        List<Vector2> polygon,
+        float roofBaseY,
+        float buildingHeight,
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        List<int> wallTriangles,
+        List<int> roofTriangles)
+    {
+        if (polygon == null || polygon.Count < 3 || buildingHeight < 10f)
+        {
+            return;
+        }
+
+        GetBounds(polygon, out float minX, out float maxX, out float minY, out float maxY);
+        float width = maxX - minX;
+        float depth = maxY - minY;
+
+        if (width < 10f || depth < 10f)
+        {
+            return;
+        }
+
+        float boxWidth = Mathf.Clamp(width * 0.35f, 6f, width * 0.62f);
+        float boxDepth = Mathf.Clamp(depth * 0.35f, 6f, depth * 0.62f);
+        float height = Mathf.Clamp(buildingHeight * 0.05f, 1.8f, 6f);
+        Vector2 center = new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f);
+
+        List<Vector2> penthousePolygon = new List<Vector2>
+        {
+            new Vector2(center.x - boxWidth * 0.5f, center.y - boxDepth * 0.5f),
+            new Vector2(center.x + boxWidth * 0.5f, center.y - boxDepth * 0.5f),
+            new Vector2(center.x + boxWidth * 0.5f, center.y + boxDepth * 0.5f),
+            new Vector2(center.x - boxWidth * 0.5f, center.y + boxDepth * 0.5f)
+        };
+
+        AppendExtrusion(penthousePolygon, roofBaseY, height, 6f, 2.1f, vertices, uvs, wallTriangles, roofTriangles);
+    }
+
+    private static float ComputePolygonArea(List<Vector2> polygon)
+    {
+        float area = 0f;
+
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            Vector2 current = polygon[i];
+            Vector2 next = polygon[(i + 1) % polygon.Count];
+            area += current.x * next.y - next.x * current.y;
+        }
+
+        return Mathf.Abs(area) * 0.5f;
+    }
+
+    private static List<Vector2> CreateInsetPolygon(List<Vector2> polygon, float scale)
+    {
+        if (polygon == null || polygon.Count < 3)
+        {
+            return null;
+        }
+
+        Vector2 centroid = Vector2.zero;
+        foreach (Vector2 point in polygon)
+        {
+            centroid += point;
+        }
+
+        centroid /= polygon.Count;
+
+        List<Vector2> insetPolygon = new List<Vector2>(polygon.Count);
+        foreach (Vector2 point in polygon)
+        {
+            insetPolygon.Add(centroid + (point - centroid) * scale);
+        }
+
+        return insetPolygon;
+    }
+
+    private static bool IsValidBuildingTierPolygon(List<Vector2> sourcePolygon, List<Vector2> insetPolygon)
+    {
+        if (sourcePolygon == null || insetPolygon == null || insetPolygon.Count < 3)
+        {
+            return false;
+        }
+
+        float sourceArea = ComputePolygonArea(sourcePolygon);
+        float insetArea = ComputePolygonArea(insetPolygon);
+
+        if (sourceArea <= 0.01f)
+        {
+            return false;
+        }
+
+        float areaRatio = insetArea / sourceArea;
+        if (areaRatio < 0.18f || areaRatio > 0.92f)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < insetPolygon.Count; i++)
+        {
+            Vector2 current = insetPolygon[i];
+            Vector2 next = insetPolygon[(i + 1) % insetPolygon.Count];
+
+            if (Vector2.Distance(current, next) < 1.5f)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void GetBounds(List<Vector2> polygon, out float minX, out float maxX, out float minY, out float maxY)
+    {
+        minX = float.MaxValue;
+        maxX = float.MinValue;
+        minY = float.MaxValue;
+        maxY = float.MinValue;
+
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            Vector2 point = polygon[i];
+            minX = Mathf.Min(minX, point.x);
+            maxX = Mathf.Max(maxX, point.x);
+            minY = Mathf.Min(minY, point.y);
+            maxY = Mathf.Max(maxY, point.y);
+        }
     }
 
     private static List<Vector2> ReadExteriorRing(JArray ringElement)
@@ -872,6 +1335,18 @@ public static class Downtown3DDataImporter
 
         int adjusted = resolution - 1;
         return (adjusted & (adjusted - 1)) == 0;
+    }
+
+    private static T GetOrAddComponent<T>(GameObject gameObject) where T : Component
+    {
+        T component = gameObject.GetComponent<T>();
+
+        if (component == null)
+        {
+            component = gameObject.AddComponent<T>();
+        }
+
+        return component;
     }
 
     private static void ClearChildren(Transform parent)
