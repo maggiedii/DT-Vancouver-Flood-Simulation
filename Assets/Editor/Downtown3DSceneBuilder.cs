@@ -43,6 +43,16 @@ public static class Downtown3DSceneBuilder
         Debug.Log("Built downtown 3D scene at " + DowntownScenePath);
     }
 
+    [MenuItem("Tools/Flood Visualizer/Rebuild Downtown 3D Presentation")]
+    public static void RebuildDowntown3DPresentation()
+    {
+        BuildDowntown3DScene();
+        Downtown3DDataImporter.ImportDowntown3DData();
+        FrameDowntown3DCamera();
+
+        Debug.Log("Rebuilt downtown 3D presentation scene with refreshed terrain, water, buildings, and camera.");
+    }
+
     [MenuItem("Tools/Flood Visualizer/Frame Downtown 3D Camera")]
     public static void FrameDowntown3DCamera()
     {
@@ -221,6 +231,14 @@ public static class Downtown3DSceneBuilder
         if (waterMaterial != null)
         {
             waterRenderer.sharedMaterial = waterMaterial;
+        }
+
+        FlowingWaterSurface flowingWaterSurface = water.GetComponent<FlowingWaterSurface>();
+        if (flowingWaterSurface != null)
+        {
+            flowingWaterSurface.animateVertexWaves = false;
+            flowingWaterSurface.baseTextureScrollSpeed = 0.01f;
+            flowingWaterSurface.normalTextureScrollSpeed = 0.025f;
         }
 
         GameObject groundPlane = GameObject.Find("DowntownGroundPlane");
