@@ -34,6 +34,9 @@ public class WaterLevelController : MonoBehaviour
     // This controls how much the water plane rises in the Unity scene for each meter displayed.
     public float sceneRisePerDisplayedMeter = 1f;
 
+    // This controls how quickly the water settles to a new slider level.
+    public float waterLevelChangeSpeedMetersPerSecond = 1.5f;
+
     // These values control the label shown in the UI.
     public string waterLevelPrefix = "Flood Level";
     public string waterLevelUnits = "m";
@@ -42,10 +45,12 @@ public class WaterLevelController : MonoBehaviour
     // Customize the warning text without changing code.
     public string warningMessage = "Flood Risk High";
 
-    private float lastWaterLevel = -1f;
+    private float currentDisplayedWaterLevel = -1f;
+    private float targetDisplayedWaterLevel = -1f;
+    private bool hasInitializedWaterLevel;
 
     // Other scene systems can read the current displayed flood level from this property.
-    public float CurrentDisplayedWaterLevel => lastWaterLevel;
+    public float CurrentDisplayedWaterLevel => currentDisplayedWaterLevel;
 
     private void Start()
     {
@@ -64,7 +69,10 @@ public class WaterLevelController : MonoBehaviour
 
         waterHeightSlider.onValueChanged.AddListener(UpdateWaterLevel);
 
-        UpdateWaterLevel(waterHeightSlider.value);
+        currentDisplayedWaterLevel = waterHeightSlider.value;
+        targetDisplayedWaterLevel = waterHeightSlider.value;
+        hasInitializedWaterLevel = true;
+        ApplyCurrentWaterLevel();
     }
 
     private void OnDestroy()
@@ -77,24 +85,45 @@ public class WaterLevelController : MonoBehaviour
 
     private void Update()
     {
-        if (!enabled || waterHeightSlider == null)
+        if (!enabled || waterHeightSlider == null || !hasInitializedWaterLevel)
         {
             return;
         }
 
         // Simple beginner-friendly fallback:
-        // keep the water synced even if the UI event does not fire.
-        if (!Mathf.Approximately(lastWaterLevel, waterHeightSlider.value))
+        // keep the target synced even if the UI event does not fire.
+        if (!Mathf.Approximately(targetDisplayedWaterLevel, waterHeightSlider.value))
         {
             UpdateWaterLevel(waterHeightSlider.value);
+        }
+
+        float step = Mathf.Max(0f, waterLevelChangeSpeedMetersPerSecond) * Time.unscaledDeltaTime;
+        float nextWaterLevel = step <= 0f
+            ? targetDisplayedWaterLevel
+            : Mathf.MoveTowards(currentDisplayedWaterLevel, targetDisplayedWaterLevel, step);
+
+        if (!Mathf.Approximately(nextWaterLevel, currentDisplayedWaterLevel))
+        {
+            currentDisplayedWaterLevel = nextWaterLevel;
+            ApplyCurrentWaterLevel();
         }
     }
 
     public void UpdateWaterLevel(float waterLevelMeters)
     {
-        lastWaterLevel = waterLevelMeters;
+        targetDisplayedWaterLevel = waterLevelMeters;
 
-        float displayedWaterLevel = waterLevelMeters;
+        if (!hasInitializedWaterLevel)
+        {
+            currentDisplayedWaterLevel = waterLevelMeters;
+            hasInitializedWaterLevel = true;
+            ApplyCurrentWaterLevel();
+        }
+    }
+
+    private void ApplyCurrentWaterLevel()
+    {
+        float displayedWaterLevel = currentDisplayedWaterLevel;
         float relativeRise = useAbsoluteWaterLevels
             ? displayedWaterLevel - minimumDisplayedWaterLevel
             : displayedWaterLevel;
